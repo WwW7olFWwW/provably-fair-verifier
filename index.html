@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Provably Fair Verifier · SHA-256</title>
+<meta name="description" content="Zero-dependency, browser-only SHA-256 verifier for provably fair casino rounds. Nothing leaves your device." />
+<style>
+  :root {
+    --bg: #0b0b10; --panel: #14141d; --text: #ece9e0; --dim: #a29c8e;
+    --accent: #d4af6a; --ok: #57b98d; --bad: #cf6a6a; --border: #2a2a38;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 1.9rem; margin: 0 0 6px; }
+  h2 { font-size: 1.15rem; margin: 34px 0 10px; color: var(--accent); }
+  p, li { color: var(--dim); }
+  a { color: var(--accent); }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-top: 18px; }
+  label { display: block; font-size: 0.86rem; color: var(--dim); margin-bottom: 14px; }
+  input { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: #0e0e15; color: var(--text); font: inherit; font-size: 0.92rem; }
+  input:focus { outline: 2px solid rgba(212,175,106,.25); border-color: var(--accent); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  button { padding: 10px 18px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #17130a; font: inherit; font-weight: 600; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--accent); }
+  .out { margin-top: 14px; font-size: 0.88rem; word-break: break-all; color: var(--dim); }
+  .out.ok { color: var(--ok); }
+  .out.bad { color: var(--bad); }
+  code { color: var(--text); }
+  footer { margin-top: 44px; font-size: 0.8rem; color: #6f6a5e; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Provably Fair Verifier</h1>
+  <p>Browser-only SHA-256 checks. No network calls, no analytics, no dependencies. Seeds never leave this page.</p>
+
+  <section class="card">
+    <h2>1 · Thunderpick: SHA256(Salt + Random) = Hash</h2>
+    <p>Thunderpick publishes the salt and the winning number (0–31) after a round. Concatenate them exactly as published and hash once with SHA-256.</p>
+    <form id="tp-form">
+      <label>Salt (hex string, paste verbatim)
+        <input id="tp-salt" type="text" autocomplete="off" spellcheck="false" placeholder="FF9BD717…1D45" />
+      </label>
+      <label>Random (integer 0–31)
+        <input id="tp-random" type="text" inputmode="numeric" autocomplete="off" placeholder="12" />
+      </label>
+      <label>Published hash
+        <input id="tp-hash" type="text" autocomplete="off" spellcheck="false" placeholder="599f9a7f…d6cf" />
+      </label>
+      <div class="row">
+        <button type="submit">Verify</button>
+        <button type="button" class="ghost" id="tp-example">Load official example</button>
+      </div>
+    </form>
+    <p class="out" id="tp-out" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="card">
+    <h2>2 · Generic seed commitment check</h2>
+    <p>Many casinos publish <code>SHA256(server_seed)</code> before a round and reveal the seed afterwards. Paste both to check the commitment.</p>
+    <form id="gen-form">
+      <label>String to hash (e.g. the revealed server seed)
+        <input id="gen-input" type="text" autocomplete="off" spellcheck="false" placeholder="seed or any string" />
+      </label>
+      <label>Published hash (optional)
+        <input id="gen-hash" type="text" autocomplete="off" spellcheck="false" placeholder="leave empty to only compute" />
+      </label>
+      <div class="row"><button type="submit">Compute &amp; compare</button></div>
+    </form>
+    <p class="out" id="gen-out" role="status" aria-live="polite"></p>
+  </section>
+
+  <h2>What this proves — and what it does not</h2>
+  <ul>
+    <li><strong>Proves:</strong> the salt and random you were given hash to the value published before the round, so the pair was not swapped after bets were placed.</li>
+    <li><strong>Does not prove:</strong> that the operator did not pick a favourable salt <em>before</em> publishing the hash. The random space is only 32 values; a pre-commitment to the salt (or an on-chain randomness source) is what closes that gap.</li>
+    <li><strong>Does not affect odds.</strong> Fairness of the draw is independent of the house edge.</li>
+  </ul>
+
+  <p>Longer write-up (Chinese): <a href="https://247bitwin.com/guides/provably-fair-thunderpick/">Thunderpick 公平驗證</a>.
+  Hosted version: <a href="https://247bitwin.com/tools/provably-fair/">247bitwin.com/tools/provably-fair</a>.</p>
+
+  <footer>MIT licensed. Not affiliated with any casino. For educational verification only.</footer>
+</main>
+
+<script type="module">
+  import { concatSaltRandom, isValidRandom, sha256Hex, hashEquals } from './verify.js';
+
+  function el(id) { return document.getElementById(id); }
+  function say(id, cls, text) {
+    const node = el(id);
+    node.className = 'out ' + cls;
+    node.textContent = text;
+  }
+
+  async function verifyThunderpick() {
+    const salt = el('tp-salt').value;
+    const random = el('tp-random').value;
+    const expected = el('tp-hash').value;
+    if (salt.trim() === '') { return say('tp-out', 'bad', 'Paste the salt first.'); }
+    if (!isValidRandom(random)) { return say('tp-out', 'bad', 'Random must be an integer from 0 to 31.'); }
+    const computed = await sha256Hex(concatSaltRandom(salt, random));
+    if (expected.trim() === '') { return say('tp-out', 'ok', 'Computed: ' + computed + ' (no published hash to compare)'); }
+    if (hashEquals(computed, expected)) {
+      say('tp-out', 'ok', 'Match. This salt and random are the pair committed to before the round. ' + computed);
+    } else {
+      say('tp-out', 'bad', 'Mismatch. Computed ' + computed + ' — check casing, the random, and that both values are from the same round.');
+    }
+  }
+
+  async function verifyGeneric() {
+    const input = el('gen-input').value;
+    const expected = el('gen-hash').value;
+    if (input === '') { return say('gen-out', 'bad', 'Paste a string to hash.'); }
+    const computed = await sha256Hex(input);
+    if (expected.trim() === '') { return say('gen-out', 'ok', 'Computed: ' + computed); }
+    if (hashEquals(computed, expected)) { say('gen-out', 'ok', 'Match. The string hashes to the published value. ' + computed); }
+    else { say('gen-out', 'bad', 'Mismatch. Computed ' + computed); }
+  }
+
+  el('tp-form').addEventListener('submit', function (e) { e.preventDefault(); void verifyThunderpick(); });
+  el('gen-form').addEventListener('submit', function (e) { e.preventDefault(); void verifyGeneric(); });
+  el('tp-example').addEventListener('click', function () {
+    el('tp-salt').value = 'FF9BD7172022CCD8EF99BFF3561E4EAC3256D9937ADD5FE6334EBA3CBE1D45';
+    el('tp-random').value = '12';
+    el('tp-hash').value = '599f9a7f99735ec240b228ea117d4aa057bd225940570447a2ecbd206795d6cf';
+    say('tp-out', 'ok', 'Official example loaded. Press Verify.');
+  });
+</script>
+</body>
+</html>

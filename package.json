@@ -1,0 +1,11 @@
+{
+  "name": "provably-fair-verifier",
+  "version": "1.0.0",
+  "description": "Zero-dependency, browser-only SHA-256 verifier for provably fair casino games",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": ["provably-fair", "sha256", "casino", "verification"],
+  "license": "MIT"
+}
